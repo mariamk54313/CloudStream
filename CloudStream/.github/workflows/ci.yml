@@ -1,0 +1,30 @@
+name: Test and deploy
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.txt pytest httpx
+      - run: python -m pytest -q
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - run: az acr build --registry "$ACR" --image "cloudstream:${GITHUB_SHA}" .
+        env:
+          ACR: ${{ vars.ACR_NAME }}
+      - run: az containerapp update --name "$APP" --resource-group "$RG" --image "$ACR.azurecr.io/cloudstream:${GITHUB_SHA}"
+        env:
+          ACR: ${{ vars.ACR_NAME }}
+          APP: ${{ vars.AZURE_APP_NAME }}
+          RG: ${{ vars.AZURE_RESOURCE_GROUP }}
